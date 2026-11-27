@@ -143,6 +143,10 @@ dialog h3[contenteditable]{cursor:text}
 .pick .up:hover{color:var(--accent)}
 .pick .up:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .pick .up input{position:absolute;width:1px;height:1px;opacity:0}
+.day .wipe,#wipeAll{padding:0;border:0;background:none;font:400 18px/32px var(--font-hand);color:var(--muted);text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+.day .wipe{display:block;margin-top:8px}
+.day .wipe:hover,#wipeAll:hover{color:var(--accent)}
+.profile-note{margin-top:8px;font-size:13px;line-height:1.6;color:var(--muted)}
 @media (max-width:860px){.calendar-sheet{grid-template-columns:1fr;grid-template-areas:"title" "month" "entry";gap:32px}}
 /* card → big view: the card turns away, the big view turns in */
 .card{perspective:1200px}
@@ -288,6 +292,7 @@ dialog .x{position:absolute;right:14px;top:14px;width:38px;height:38px;border-ra
   <div class="profile-act"><button id="signIn">로그인</button><button type="button" id="signOut" hidden>로그아웃</button></div>
  </form>
  <p id="profileNotice" class="inner wrap" role="status"></p>
+ <p class="inner wrap profile-note"><button type="button" id="wipeAll">지금 보이는 일기 모두 지우기</button></p>
 </footer>
 
 <div class="sticker" id="sticker" aria-hidden="true"><svg width="112" height="70" viewBox="0 0 64 40"><use href="#cloud" fill="var(--butter)" stroke="var(--pencil)" stroke-width="1.2" stroke-linejoin="round"/></svg><span>보기 ↗</span></div>
@@ -349,12 +354,17 @@ function svg(kind,vb){return '<svg viewBox="'+(vb||'0 0 400 300')+'" preserveAsp
 /* ---------------- diary (solo) ---------------- */
 var Y=2026,M=10; // shortcut: one sample month (Nov 2026); month paging comes with real storage
 var KINDS=['snowpost','noon','pond','seaside','birds','calendar','meadow','stickers'];
-var diary={};try{diary=JSON.parse(localStorage.getItem('ch-diary')||'{}')}catch(e){}
+/* shortcut: one diary per name+nickname in this browser (a label, not a lock); real separation comes with Supabase auth */
+function dkey(){var u=null;try{u=JSON.parse(localStorage.getItem('ch-user')||'null')}catch(e){}return u?'ch-diary:'+u.name+'/'+u.nick:'ch-diary'}
+var diary={};
+function load(){diary={};try{diary=JSON.parse(localStorage.getItem(dkey())||'{}')}catch(e){}}
+load();
 function entry(d){var o=diary[d];if(!o)return null;
   return Object.assign({d:d,k:'snowpost',t:'제목 없음',w:'',text:'',span:6,ratio:'4/3',drop:0},o)}
 function save(d,patch){var before=JSON.stringify(diary);diary[d]=Object.assign(diary[d]||{},patch);
-  try{localStorage.setItem('ch-diary',JSON.stringify(diary));return true}
+  try{localStorage.setItem(dkey(),JSON.stringify(diary));return true}
   catch(e){diary=JSON.parse(before);alert('사진이 너무 커서 저장하지 못했어요. 더 작은 사진으로 해 볼래요?');return false}}
+function removeDay(d){delete diary[d];if(days().length)localStorage.setItem(dkey(),JSON.stringify(diary));else localStorage.removeItem(dkey())}
 function days(){return Object.keys(diary).map(Number).sort(function(a,b){return b-a})}
 function art(e,vb){return e.img?'<img src="'+e.img+'" alt="">':svg(e.k,vb)}
 var WD='일월화수목금토';
@@ -376,10 +386,15 @@ function renderCal(){var first=new Date(Y,M,1).getDay(),n=new Date(Y,M+1,0).getD
   cal.innerHTML=o+'</div>'}
 function picker(e){return '<div class="pick"><span class="lbl">그림 고르기</span>'+KINDS.map(function(k){return '<button type="button" data-k="'+k+'" aria-label="기본 그림 '+(KINDS.indexOf(k)+1)+'" aria-pressed="'+(!!e&&!e.img&&e.k===k)+'">'+svg(k)+'</button>'}).join('')+'<label class="up">내 사진 넣기<input type="file" accept="image/*"></label></div>'}
 function renderDay(){var e=entry(pickedDay);
-  day.innerHTML=e?'<div class="card" data-d="'+pickedDay+'" style="--ratio:4/3"><button class="art" type="button" aria-label="크게 펼치기">'+art(e)+'</button><span class="cap"><span><h3 contenteditable="plaintext-only" spellcheck="false" data-title="'+pickedDay+'" title="눌러서 제목 바꾸기">'+esc(e.t)+'</h3><span class="when">'+when(pickedDay)+'</span></span></span></div>'+picker(e)
+  day.innerHTML=e?'<div class="card" data-d="'+pickedDay+'" style="--ratio:4/3"><button class="art" type="button" aria-label="크게 펼치기">'+art(e)+'</button><span class="cap"><span><h3 contenteditable="plaintext-only" spellcheck="false" data-title="'+pickedDay+'" title="눌러서 제목 바꾸기">'+esc(e.t)+'</h3><span class="when">'+when(pickedDay)+'</span></span></span></div>'+picker(e)+'<button type="button" class="wipe" data-wipe="'+pickedDay+'">이 날 일기 지우기</button>'
     :'<p class="none">'+when(pickedDay)+'</p><p class="none">이 날은 아직 비어 있어요. 그림을 골라서 시작해요.</p>'+picker(null)}
 function renderAll(){renderGrid();renderCal();renderDay()}
 renderAll();
+document.addEventListener('ch-user',function(){load();renderAll()}); // login/logout swaps whose diary is shown
+document.getElementById('wipeAll').addEventListener('click',function(){var n=days().length,st=document.getElementById('profileNotice');
+  if(!n){st.textContent='지울 일기가 없어요.';return}
+  if(!confirm('지금 보이는 일기 '+n+'장을 이 브라우저에서 모두 지울까요? 되돌릴 수 없어요.'))return;
+  diary={};localStorage.removeItem(dkey());renderAll();st.textContent='일기 '+n+'장을 지웠어요.'});
 
 document.querySelectorAll('.chips button').forEach(function(b){b.addEventListener('click',function(){
   document.querySelectorAll('.chips button').forEach(function(o){o.setAttribute('aria-pressed',o===b?'true':'false')});
@@ -389,6 +404,8 @@ cal.addEventListener('click',function(e){var b=e.target.closest('button[data-d]'
 day.addEventListener('click',function(e){
   var k=e.target.closest('[data-k]');
   if(k){if(save(pickedDay,{k:k.dataset.k,img:''}))renderAll();return}
+  var w=e.target.closest('[data-wipe]');
+  if(w){if(confirm(when(pickedDay)+' 일기(제목·그림·사진)를 지울까요? 되돌릴 수 없어요.')){removeDay(pickedDay);renderAll()}return}
   var a=e.target.closest('button.art');if(a)flipOpen(a,pickedDay)});
 day.addEventListener('change',function(e){var f=e.target.files&&e.target.files[0];if(!f||!/^image\//.test(f.type))return;
   readPhoto(f,function(url){if(save(pickedDay,{img:url}))renderAll()})});
@@ -562,7 +579,8 @@ if(document.fonts)document.fonts.ready.then(function(){if(!running)draw(performa
     el('profileName').textContent=user?user.name:'';
     el('profileNick').textContent=user?user.nick:'';
   }
-  function signOut(){user=null;localStorage.removeItem('ch-user');form.reset();render();notice.textContent='로그아웃됐어요.'}
+  function signOut(){user=null;localStorage.removeItem('ch-user');form.reset();render();document.dispatchEvent(new Event('ch-user'));
+    notice.textContent='로그아웃됐어요. 쓰던 일기는 이 브라우저에 남아 있고, 같은 이름·별명으로 다시 로그인하면 보여요.'}
   login.onclick=()=>{
     if(user)return signOut();
     notice.textContent='';el('profile').scrollIntoView({block:'start'});inName.focus();
@@ -574,7 +592,7 @@ if(document.fonts)document.fonts.ready.then(function(){if(!running)draw(performa
     if(!name||!nick){notice.textContent='이름과 별명을 모두 적어 주세요.';(name?inNick:inName).focus();return}
     user={name:name,nick:nick,since:new Date().toISOString()};
     try{localStorage.setItem('ch-user',JSON.stringify(user))}catch(e){}
-    form.reset();render();notice.textContent=nick+' 님, 로그인됐어요.';
+    form.reset();render();document.dispatchEvent(new Event('ch-user'));notice.textContent=nick+' 님, 로그인됐어요.';
   };
   render();
 })();
